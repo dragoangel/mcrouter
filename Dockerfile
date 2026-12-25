@@ -9,7 +9,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # + patches), python (fb code generators invoke `python`; noble ships only
 # python3). cmake/ninja/pkg-config are installed by the deps script.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    sudo ca-certificates git python-is-python3
+    sudo ca-certificates git libsystemd-dev python-is-python3
 
 RUN if [ -n "$MCROUTER_VERSION" ]; then \
         git clone --depth 1 --branch "$MCROUTER_VERSION" "$MCROUTER_REPO" /src; \
