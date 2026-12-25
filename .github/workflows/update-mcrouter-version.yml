@@ -61,6 +61,7 @@ jobs:
         uses: peter-evans/create-pull-request@v8
         with:
           commit-message: "chore: bump mcrouter to ${{ steps.resolve.outputs.latest }}"
+          sign-commits: true
           branch: bump-mcrouter-version
           delete-branch: true
           title: "chore: bump mcrouter to ${{ steps.resolve.outputs.latest }}"
