@@ -34,6 +34,16 @@ jobs:
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
           echo "current=$current" >> "$GITHUB_OUTPUT"
 
+      - name: Set up Helm
+        if: steps.resolve.outputs.latest != steps.resolve.outputs.current
+        uses: azure/setup-helm@v5
+
+      - name: Set up Go
+        if: steps.resolve.outputs.latest != steps.resolve.outputs.current
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
       - name: Bump pin and chart
         if: steps.resolve.outputs.latest != steps.resolve.outputs.current
         env:
@@ -55,6 +65,14 @@ jobs:
           $ver
           EOF
           sed -i "s/^version:.*/version: ${major}.${minor}.$((patch + 1))/" "$chart"
+
+      - name: Regenerate chart schema and README
+        if: steps.resolve.outputs.latest != steps.resolve.outputs.current
+        run: |
+          set -euo pipefail
+          go install github.com/norwoodj/helm-docs/cmd/helm-docs@v1.14.2
+          export PATH="$PATH:$(go env GOPATH)/bin"
+          bash scripts/helm-gen-docs-and-schema.sh
 
       - name: Open PR
         if: steps.resolve.outputs.latest != steps.resolve.outputs.current
