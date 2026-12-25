@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcrouter
 description: Mcrouter is a memcached protocol router for scaling memcached deployments.
 type: application
-version: 0.2.1
+version: 0.2.2
 appVersion: "v2026.12.14.00"
 home: https://github.com/dragoangel/mcrouter
 icon: https://raw.githubusercontent.com/dragoangel/mcrouter/master/resources/logo.svg
@@ -14,7 +14,7 @@ maintainers:
     url: https://github.com/dragoangel
 dependencies:
   - name: memcached
-    version: 0.14.0
+    version: 0.14.15
     repository: oci://registry-1.docker.io/cloudpirates
     condition: memcached.enabled
 annotations:
