@@ -1,7 +1,7 @@
 name: Update mcrouter version
 
-# Opens a PR bumping build.mcrouter.lock when upstream tags a newer version
-# (Dependabot can't track it — it's a plain file, not a package manifest).
+# Opens PRs for new mcrouter releases and Helm chart dependency versions.
+# Dependabot can't track build.mcrouter.lock, a plain file.
 
 on:
   schedule:
@@ -92,3 +92,47 @@ jobs:
 
             On merge: the image rebuilds/republishes (`build.mcrouter.lock` change) and
             the chart republishes (chart `version` bump).
+
+  helm-dependencies:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v5
+
+      - name: Update chart dependencies
+        id: update
+        run: bash scripts/helm-update-deps.sh
+
+      - name: Set up Go
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Regenerate chart schema and README
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          go install github.com/norwoodj/helm-docs/cmd/helm-docs@v1.14.2
+          export PATH="$PATH:$(go env GOPATH)/bin"
+          bash scripts/helm-gen-docs-and-schema.sh
+
+      - name: Open PR
+        uses: peter-evans/create-pull-request@v8
+        with:
+          commit-message: "chore: update Helm chart dependencies"
+          sign-commits: true
+          branch: bump-helm-dependencies
+          delete-branch: true
+          title: "chore: update Helm chart dependencies"
+          body: |
+            Automated update of Helm chart dependencies:
+
+            - memcached chart: `${{ steps.update.outputs.chart }}`
+            - mcrouter exporter: `${{ steps.update.outputs.exporter }}`
+
+            The chart version, lock file, image annotation, and generated files
+            are updated as needed.
