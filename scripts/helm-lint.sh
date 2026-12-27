@@ -13,6 +13,14 @@ helm dependency build "$chart"
 helm lint "$chart"
 helm template t "$chart" --set deploymentType=DaemonSet >/dev/null
 
+# The generated default config must remain valid JSON.
+rendered_config="$(helm template t "$chart" --set memcached.enabled=true \
+  | awk '/^  config.json: \|-/{found=1; next} found && /^---/{exit} found {sub(/^    /, ""); print}')"
+if ! python3 -m json.tool <<<"$rendered_config" >/dev/null; then
+  echo "::error::generated config.json is not valid strict JSON"
+  exit 1
+fi
+
 # Verify the artifacthub.io/images annotation matches the images the chart
 # renders. Artifact Hub shows this list on the package page and scans it for
 # CVEs, so a stale/wrong entry misinforms users and breaks scanning. We compare

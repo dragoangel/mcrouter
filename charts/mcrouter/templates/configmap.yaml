@@ -14,10 +14,9 @@ data:
       "pools": {
         "A": {
           "servers": [
-            // hosts of replicated pool, https://github.com/facebook/mcrouter/wiki/Replicated-pools-setup e.g.:
             {{- $global := . }}
             {{- range $i, $e := until (.Values.memcached.replicaCount | int) }}
-            "{{ $global.Release.Name }}-memcached-{{ $i }}.{{ $global.Release.Name }}-memcached.{{ $global.Release.Namespace }}.svc.{{ $global.Values.clusterSuffix }}:11211",
+            "{{ $global.Release.Name }}-memcached-{{ $i }}.{{ $global.Release.Name }}-memcached.{{ $global.Release.Namespace }}.svc.{{ $global.Values.clusterSuffix }}:11211"{{ if lt $i (sub ($global.Values.memcached.replicaCount | int) 1) }},{{ end }}
             {{- end }}
           ]
         }
