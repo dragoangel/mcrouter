@@ -12,11 +12,31 @@
 # Usage: deb-gen-package.sh <install-dir> <mcrouter-version> <out-dir>
 set -euo pipefail
 
+if [ "$#" -ne 3 ]; then
+  echo "Usage: $0 <install-dir> <mcrouter-version> <out-dir>" >&2
+  exit 2
+fi
+
 install_dir="$1"
 ver="${2#v}"; ver="${ver:-0.0.0}"
 out_dir="$3"
 arch="$(dpkg --print-architecture)"
 prefix=/usr/local/mcrouter/install
+
+test -d "$install_dir/bin" || { echo "install directory has no bin/: $install_dir" >&2; exit 1; }
+install_dir="$(readlink -f "$install_dir")"
+mkdir -p "$out_dir"
+
+for tool in dpkg dpkg-deb objcopy strip ldconfig; do
+  command -v "$tool" >/dev/null || { echo "required tool not found: $tool" >&2; exit 1; }
+done
+
+dbg_root="$(mktemp -d)"
+root="$(mktemp -d)"
+cleanup() {
+  rm -rf "$dbg_root" "$root"
+}
+trap cleanup EXIT
 
 # --- Trim build-only artifacts -------------------------------------------------
 rm -rf "$install_dir/include"
@@ -26,11 +46,12 @@ find "$install_dir" -name '*.a' -delete   # static libs already linked into the 
 # --- Split debug info, then strip ---------------------------------------------
 # Detached debug goes under /usr/lib/debug/<binary-path>.debug so gdb finds it via
 # the debug link once the -dbgsym package is installed.
-dbg_root="$(mktemp -d)"
 for bin in "$install_dir"/bin/*; do
+  test -f "$bin" || continue
   name="$(basename "$bin")"
   dbg="$dbg_root/usr/lib/debug${prefix}/bin/${name}.debug"
   mkdir -p "$(dirname "$dbg")"
+  objcopy --remove-section=.gnu_debuglink "$bin" 2>/dev/null || true
   objcopy --only-keep-debug "$bin" "$dbg"
   strip --strip-unneeded "$bin"
   objcopy --add-gnu-debuglink="$dbg" "$bin"
@@ -40,12 +61,15 @@ done
 # readlink -f normalizes the noble usrmerge /lib -> /usr/lib paths so dpkg -S matches.
 depends="$( { find "$install_dir" -type f -name '*.so*'; find "$install_dir/bin" -type f; } \
   | while read -r f; do ldd "$f" 2>/dev/null; done \
-  | awk '/=> \//{print $3}' | grep -v "^$install_dir/" \
+  | awk '/=> \//{print $3}' \
   | while read -r p; do readlink -f "$p"; done | sort -u \
-  | xargs dpkg -S 2>/dev/null | cut -d: -f1 | sort -u | paste -sd, )"
+  | while read -r p; do
+      case "$p" in "$install_dir"/*) continue ;; esac
+      dpkg-query -S "$p" | awk -F ': /' '{n = split($1, packages, ", "); for (i = 1; i <= n; i++) print packages[i]}'
+    done | sort -u | paste -sd, )"
+test -n "$depends" || { echo "No system library dependencies resolved" >&2; exit 1; }
 
 # --- Assemble the runtime package ---------------------------------------------
-root="$(mktemp -d)"
 mkdir -p "$root/DEBIAN" "$root${prefix%/*}" "$root/usr/bin" \
          "$root/etc/ld.so.conf.d" "$root/etc/default" "$root/etc/mcrouter" \
          "$root/lib/systemd/system" \
@@ -100,9 +124,24 @@ cat > "$root/DEBIAN/postinst" <<'EOF'
 set -e
 case "$1" in
   configure)
-    getent group mcrouter >/dev/null || groupadd -g 1001 mcrouter
-    getent passwd mcrouter >/dev/null || \
+    if getent group mcrouter >/dev/null; then
+      :
+    elif getent group 1001 >/dev/null; then
+      groupadd mcrouter
+    else
+      groupadd -g 1001 mcrouter
+    fi
+
+    if getent passwd mcrouter >/dev/null; then
+      if ! getent group mcrouter >/dev/null; then
+        groupadd mcrouter
+      fi
+      usermod -g mcrouter mcrouter
+    elif getent passwd 1001 >/dev/null; then
+      useradd -r -g mcrouter -M -d /var/mcrouter -s /usr/sbin/nologin -c mcrouter mcrouter
+    else
       useradd -u 1001 -g mcrouter -M -d /var/mcrouter -s /usr/sbin/nologin -c mcrouter mcrouter
+    fi
     chown -R mcrouter:mcrouter /var/mcrouter /var/spool/mcrouter
     ldconfig
     [ -d /run/systemd/system ] && systemctl daemon-reload >/dev/null 2>&1 || true

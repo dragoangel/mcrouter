@@ -33,12 +33,35 @@ jobs:
           file: Dockerfile
           platforms: linux/amd64
           push: false
+          load: true
           build-args: |
             MCROUTER_VERSION=${{ steps.ver.outputs.version }}
+          tags: mcrouter:ci
           # Read-only: consume the cache the master publish writes (shared scope).
           # CI never writes it, so it can't evict/fragment master's layers, and
           # branches still warm-start (GHA restores the default-branch cache).
           cache-from: type=gha,scope=image-amd64
+
+      - name: Smoke test image
+        env:
+          MCROUTER_IMAGE: mcrouter:ci
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends netcat-openbsd
+          docker compose up -d
+          for attempt in {1..30}; do
+            if printf 'set ci:smoke 0 0 2\r\nok\r\nget ci:smoke\r\nquit\r\n' |
+                nc 127.0.0.1 5000 |
+                grep -q 'VALUE ci:smoke 0 2'; then
+              docker compose down -v
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          docker compose down -v
+          exit 1
 
   chart:
     name: chart lint + render + drift
